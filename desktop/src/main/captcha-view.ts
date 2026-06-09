@@ -49,12 +49,15 @@ export class CaptchaView {
   private active = false
   private localProxyUrl: string | null = null
 
+  private static readonly TAB_BAR_HEIGHT = 40
+
   async show(
     win: BrowserWindow,
     sitekey: string,
     siteurl: string,
     proxy: string,
-    onToken: (token: string) => void
+    onToken: (token: string) => void,
+    attachNow = true
   ): Promise<void> {
     const targetUrl = new URL(siteurl)
     const targetOrigin = targetUrl.origin
@@ -137,9 +140,7 @@ export class CaptchaView {
     this.view = new WebContentsView({ webPreferences: { session: ses, contextIsolation: true } })
     this.active = true
 
-    const [w, h] = win.getContentSize()
-    this.view.setBounds({ x: 0, y: 0, width: w, height: h })
-    win.contentView.addChildView(this.view)
+    if (attachNow) this.attachToWindow(win)
 
     await this.view.webContents.loadURL(siteurl)
 
@@ -159,10 +160,24 @@ export class CaptchaView {
     }, 500)
   }
 
+  attachToWindow(win: BrowserWindow): void {
+    if (!this.view) return
+    const [w, h] = win.getContentSize()
+    const y = CaptchaView.TAB_BAR_HEIGHT
+    this.view.setBounds({ x: 0, y, width: w, height: h - y })
+    try { win.contentView.addChildView(this.view) } catch { /* already attached */ }
+  }
+
+  detachFromWindow(win: BrowserWindow): void {
+    if (!this.view) return
+    try { win.contentView.removeChildView(this.view) } catch { /* already detached */ }
+  }
+
   resize(win: BrowserWindow): void {
     if (!this.view) return
     const [w, h] = win.getContentSize()
-    this.view.setBounds({ x: 0, y: 0, width: w, height: h })
+    const y = CaptchaView.TAB_BAR_HEIGHT
+    this.view.setBounds({ x: 0, y, width: w, height: h - y })
   }
 
   cleanup(win: BrowserWindow): void {
@@ -172,7 +187,7 @@ export class CaptchaView {
       this.pollTimer = null
     }
     if (this.view) {
-      win.contentView.removeChildView(this.view)
+      this.detachFromWindow(win)
       this.view.webContents.close()
       this.view = null
     }

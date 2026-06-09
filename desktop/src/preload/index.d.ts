@@ -1,11 +1,20 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 
+interface TabStatus {
+  tabId: string
+  connected: boolean
+  busy: boolean
+}
+
 interface WorkerAPI {
-  getStatus: () => Promise<{ connected: boolean; busy: boolean }>
-  onTaskStart: (cb: () => void) => void
-  onTaskDone: (cb: () => void) => void
-  onWorkerConnected: (cb: (id: string) => void) => void
-  onWorkerDisconnected: (cb: () => void) => void
+  getAllStatus: () => Promise<TabStatus[]>
+  addWorker: () => Promise<string>
+  removeWorker: (tabId: string) => Promise<void>
+  setActiveTab: (tabId: string) => Promise<void>
+  onTaskStart: (cb: (tabId: string) => void) => void
+  onTaskDone: (cb: (tabId: string) => void) => void
+  onWorkerConnected: (cb: (tabId: string, workerId: string) => void) => void
+  onWorkerDisconnected: (cb: (tabId: string) => void) => void
 }
 
 declare global {

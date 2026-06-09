@@ -2,13 +2,22 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 const api = {
-  getStatus: (): Promise<{ connected: boolean; busy: boolean }> =>
+  getAllStatus: (): Promise<{ tabId: string; connected: boolean; busy: boolean }[]> =>
     ipcRenderer.invoke('worker:getStatus'),
-  onTaskStart: (cb: () => void) => ipcRenderer.on('task:start', cb),
-  onTaskDone: (cb: () => void) => ipcRenderer.on('task:done', cb),
-  onWorkerConnected: (cb: (id: string) => void) =>
-    ipcRenderer.on('worker:connected', (_e, id) => cb(id)),
-  onWorkerDisconnected: (cb: () => void) => ipcRenderer.on('worker:disconnected', cb)
+  addWorker: (): Promise<string> =>
+    ipcRenderer.invoke('worker:add'),
+  removeWorker: (tabId: string): Promise<void> =>
+    ipcRenderer.invoke('worker:remove', tabId),
+  setActiveTab: (tabId: string): Promise<void> =>
+    ipcRenderer.invoke('worker:setActiveTab', tabId),
+  onTaskStart: (cb: (tabId: string) => void) =>
+    ipcRenderer.on('task:start', (_e, { tabId }) => cb(tabId)),
+  onTaskDone: (cb: (tabId: string) => void) =>
+    ipcRenderer.on('task:done', (_e, { tabId }) => cb(tabId)),
+  onWorkerConnected: (cb: (tabId: string, workerId: string) => void) =>
+    ipcRenderer.on('worker:connected', (_e, { tabId, workerId }) => cb(tabId, workerId)),
+  onWorkerDisconnected: (cb: (tabId: string) => void) =>
+    ipcRenderer.on('worker:disconnected', (_e, { tabId }) => cb(tabId))
 }
 
 if (process.contextIsolated) {
