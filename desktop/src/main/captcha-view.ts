@@ -1,7 +1,7 @@
 import { BrowserWindow, WebContentsView, session, net } from 'electron'
+import type { WebFrameMain } from 'electron'
 import { anonymizeProxy, closeAnonymizedProxy } from 'proxy-chain'
 
-// Static asset extensions — served directly from worker IP (no proxy needed)
 const STATIC_EXTENSIONS = new Set([
   '.js', '.mjs', '.css', '.png', '.jpg', '.jpeg', '.gif', '.webp',
   '.woff', '.woff2', '.ttf', '.eot', '.svg', '.ico', '.mp3', '.mp4', '.wav'
@@ -43,13 +43,49 @@ function buildCaptchaHtml(sitekey: string): string {
 </html>`
 }
 
+// Recursively collect all frames in the frame tree
+function collectFrames(frame: WebFrameMain): WebFrameMain[] {
+  return [frame, ...frame.frames.flatMap(collectFrames)]
+}
+
+// Simulate a short mouse trajectory + click at the center of the target element
+const AUTO_CLICK_JS = `
+(function () {
+  const el =
+    document.querySelector('#checkbox') ||
+    document.querySelector('[role="checkbox"]') ||
+    document.querySelector('.checkbox') ||
+    document.body
+
+  const r  = el.getBoundingClientRect()
+  const cx = r.left + r.width  / 2
+  const cy = r.top  + r.height / 2
+
+  const moves = [
+    [cx - 14, cy - 10],
+    [cx -  8, cy -  5],
+    [cx -  3, cy -  1],
+    [cx,      cy],
+  ]
+  moves.forEach(([x, y]) =>
+    el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+  )
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }))
+  el.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }))
+  el.dispatchEvent(new MouseEvent('click',     { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }))
+
+  return el.id || el.className || el.tagName
+})()`
+
 export class CaptchaView {
   private view: WebContentsView | null = null
   private pollTimer: NodeJS.Timeout | null = null
+  private autoClickTimer: NodeJS.Timeout | null = null
   private active = false
   private localProxyUrl: string | null = null
 
-  private static readonly TAB_BAR_HEIGHT = 40
+  private static readonly TAB_BAR_HEIGHT    = 40
+  private static readonly BOTTOM_BAR_HEIGHT = 44
 
   async show(
     win: BrowserWindow,
@@ -57,14 +93,13 @@ export class CaptchaView {
     siteurl: string,
     proxy: string,
     onToken: (token: string) => void,
-    attachNow = true
+    attachNow  = true,
+    autoSolve  = false
   ): Promise<void> {
-    const targetUrl = new URL(siteurl)
+    const targetUrl    = new URL(siteurl)
     const targetOrigin = targetUrl.origin
     const targetScheme = targetUrl.protocol.replace(':', '')
 
-    // proxy-chain wraps any proxy type (HTTP/SOCKS4/SOCKS5 + auth) as a plain
-    // local HTTP proxy that Chromium can use without credential parsing issues.
     this.localProxyUrl = await anonymizeProxy(proxy)
 
     const ses = session.fromPartition(`captcha-${Date.now()}`)
@@ -84,23 +119,17 @@ export class CaptchaView {
     )
 
     const schemeHandler = async (request: Request): Promise<Response> => {
-      const reqUrl = new URL(request.url)
+      const reqUrl    = new URL(request.url)
+      const isHcaptcha = reqUrl.hostname.endsWith('hcaptcha.com')
 
-      // Serve our captcha HTML for the target page — window.location = siteurl ✓
       if (reqUrl.origin === targetOrigin) {
         return new Response(buildCaptchaHtml(sitekey), {
           headers: { 'Content-Type': 'text/html; charset=utf-8' }
         })
       }
 
-      const isHcaptcha = reqUrl.hostname.endsWith('hcaptcha.com')
-
-      // Static assets (JS, CSS, images…) go direct — worker IP, saves proxy bandwidth.
-      // API calls (POST /getcaptcha, /checkcaptcha, etc.) must go through the proxy
-      // so hCaptcha's server sees the proxy IP, not the worker IP.
       const viaProxy =
-        isHcaptcha &&
-        (request.method !== 'GET' || !isStaticAsset(reqUrl.pathname))
+        isHcaptcha && (request.method !== 'GET' || !isStaticAsset(reqUrl.pathname))
 
       if (isHcaptcha) {
         console.log(`[mitm] ${request.method} ${reqUrl.hostname}${reqUrl.pathname} → ${viaProxy ? 'PROXY' : 'direct'}`)
@@ -115,7 +144,6 @@ export class CaptchaView {
       const body = hasBody ? await request.arrayBuffer() : undefined
 
       if (viaProxy) {
-        // Through proxy-chain → real proxy → hCaptcha (proxy IP visible)
         return ses.fetch(request.url, {
           method: request.method,
           headers: filteredHeaders,
@@ -123,7 +151,6 @@ export class CaptchaView {
           bypassCustomProtocolHandlers: true
         })
       } else {
-        // Direct — worker IP (acceptable for static assets)
         return net.fetch(request.url, {
           method: request.method,
           headers: filteredHeaders,
@@ -140,6 +167,8 @@ export class CaptchaView {
     this.view = new WebContentsView({ webPreferences: { session: ses, contextIsolation: true } })
     this.active = true
 
+    if (autoSolve) this.registerAutoClick()
+
     if (attachNow) this.attachToWindow(win)
 
     await this.view.webContents.loadURL(siteurl)
@@ -147,24 +176,57 @@ export class CaptchaView {
     this.pollTimer = setInterval(async () => {
       if (!this.active || !this.view) return
       try {
-        const token = await this.view.webContents.executeJavaScript(
-          'window.__captchaToken ?? null'
-        )
+        const token = await this.view.webContents.executeJavaScript('window.__captchaToken ?? null')
         if (typeof token === 'string' && token.length > 0) {
           this.cleanup(win)
           onToken(token)
         }
       } catch {
-        // view destroyed between poll ticks
+        // view destroyed between ticks
       }
     }, 500)
+  }
+
+  // Listen for subframe loads; click the hCaptcha checkbox frame when it's ready
+  private registerAutoClick(): void {
+    if (!this.view) return
+
+    let clicked = false
+    const view = this.view
+
+    view.webContents.on('did-frame-finish-load', (_e, isMainFrame) => {
+      if (!this.active || isMainFrame || clicked) return
+
+      // Walk the live frame tree to find the checkbox iframe
+      const checkboxFrame = collectFrames(view.webContents.mainFrame).find(
+        (f) => f.url.includes('hcaptcha.com') && !f.url.includes('challenge')
+      )
+
+      if (!checkboxFrame) return
+
+      console.log('[captcha-view] checkbox frame ready:', checkboxFrame.url)
+      clicked = true
+
+      // Small random delay so the widget finishes its own initialisation
+      this.autoClickTimer = setTimeout(async () => {
+        if (!this.active || !this.view) return
+        try {
+          const target = await checkboxFrame.executeJavaScript(AUTO_CLICK_JS)
+          console.log('[captcha-view] auto-click dispatched on:', target)
+        } catch (err) {
+          console.warn('[captcha-view] auto-click error:', err)
+          clicked = false // allow one retry on next frame-finish-load
+        }
+      }, 400 + Math.random() * 400)
+    })
   }
 
   attachToWindow(win: BrowserWindow): void {
     if (!this.view) return
     const [w, h] = win.getContentSize()
-    const y = CaptchaView.TAB_BAR_HEIGHT
-    this.view.setBounds({ x: 0, y, width: w, height: h - y })
+    const y      = CaptchaView.TAB_BAR_HEIGHT
+    const height = h - y - CaptchaView.BOTTOM_BAR_HEIGHT
+    this.view.setBounds({ x: 0, y, width: w, height })
     try { win.contentView.addChildView(this.view) } catch { /* already attached */ }
   }
 
@@ -176,16 +238,15 @@ export class CaptchaView {
   resize(win: BrowserWindow): void {
     if (!this.view) return
     const [w, h] = win.getContentSize()
-    const y = CaptchaView.TAB_BAR_HEIGHT
-    this.view.setBounds({ x: 0, y, width: w, height: h - y })
+    const y      = CaptchaView.TAB_BAR_HEIGHT
+    const height = h - y - CaptchaView.BOTTOM_BAR_HEIGHT
+    this.view.setBounds({ x: 0, y, width: w, height })
   }
 
   cleanup(win: BrowserWindow): void {
     this.active = false
-    if (this.pollTimer) {
-      clearInterval(this.pollTimer)
-      this.pollTimer = null
-    }
+    if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null }
+    if (this.autoClickTimer) { clearTimeout(this.autoClickTimer); this.autoClickTimer = null }
     if (this.view) {
       this.detachFromWindow(win)
       this.view.webContents.close()

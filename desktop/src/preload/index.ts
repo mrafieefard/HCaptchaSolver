@@ -10,6 +10,8 @@ const api = {
     ipcRenderer.invoke('worker:remove', tabId),
   setActiveTab: (tabId: string): Promise<void> =>
     ipcRenderer.invoke('worker:setActiveTab', tabId),
+  setAutoSolver: (tabId: string, enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke('worker:setAutoSolver', tabId, enabled),
   onTaskStart: (cb: (tabId: string) => void) =>
     ipcRenderer.on('task:start', (_e, { tabId }) => cb(tabId)),
   onTaskDone: (cb: (tabId: string) => void) =>

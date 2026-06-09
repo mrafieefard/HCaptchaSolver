@@ -1,4 +1,56 @@
 @import './base.css';
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --background: 234 25% 8%;
+    --foreground: 240 10% 88%;
+    --card: 234 22% 11%;
+    --card-foreground: 240 10% 88%;
+    --popover: 234 22% 11%;
+    --popover-foreground: 240 10% 88%;
+    --primary: 240 10% 88%;
+    --primary-foreground: 234 25% 8%;
+    --secondary: 234 20% 16%;
+    --secondary-foreground: 240 10% 88%;
+    --muted: 234 20% 16%;
+    --muted-foreground: 240 8% 55%;
+    --accent: 234 20% 16%;
+    --accent-foreground: 240 10% 88%;
+    --destructive: 0 63% 40%;
+    --destructive-foreground: 240 10% 88%;
+    --border: 234 18% 18%;
+    --input: 234 18% 18%;
+    --ring: 240 8% 55%;
+    --radius: 0.5rem;
+  }
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
 
 * {
   margin: 0;
@@ -206,4 +258,64 @@ body {
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50%       { opacity: 0.4; }
+}
+
+/* ── Bottom bar ───────────────────────────────────────── */
+
+.bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #0a0a14;
+  border-top: 1px solid #1a1a2e;
+  padding: 0 16px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.bottom-bar-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #a0a0b0;
+  letter-spacing: 0.02em;
+}
+
+/* Switch */
+
+.switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  border: none;
+  background: #2a2a40;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.2s ease;
+  flex-shrink: 0;
+}
+
+.switch:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.switch.on {
+  background: #4ade80;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s ease;
+  pointer-events: none;
+}
+
+.switch.on .switch-thumb {
+  transform: translateX(18px);
 }

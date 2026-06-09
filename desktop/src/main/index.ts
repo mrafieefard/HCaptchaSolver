@@ -16,6 +16,7 @@ interface WorkerTab {
   client: WorkerClient
   captchaView: CaptchaView
   busy: boolean
+  autoSolver: boolean
 }
 
 const workerTabs = new Map<string, WorkerTab>()
@@ -49,7 +50,8 @@ async function handleTask(tabId: string, task: TaskPayload): Promise<void> {
         tab.busy = false
         notifyTab('task:done', tabId)
       },
-      tabId === activeTabId
+      tabId === activeTabId,
+      tab.autoSolver
     )
   } catch (err) {
     console.error('[main] captcha error:', err)
@@ -81,7 +83,7 @@ function createWorkerTab(): string {
     onTask: (task) => handleTask(tabId, task)
   })
 
-  workerTabs.set(tabId, { client, captchaView, busy: false })
+  workerTabs.set(tabId, { client, captchaView, busy: false, autoSolver: false })
   client.connect()
   return tabId
 }
@@ -139,6 +141,11 @@ app.whenReady().then(() => {
   ipcMain.handle('worker:add', () => createWorkerTab())
 
   ipcMain.handle('worker:remove', (_e, tabId: string) => destroyWorkerTab(tabId))
+
+  ipcMain.handle('worker:setAutoSolver', (_e, tabId: string, enabled: boolean) => {
+    const tab = workerTabs.get(tabId)
+    if (tab) tab.autoSolver = enabled
+  })
 
   ipcMain.handle('worker:setActiveTab', (_e, tabId: string) => {
     const oldTab = activeTabId ? workerTabs.get(activeTabId) : null

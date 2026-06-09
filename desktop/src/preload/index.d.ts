@@ -11,6 +11,7 @@ interface WorkerAPI {
   addWorker: () => Promise<string>
   removeWorker: (tabId: string) => Promise<void>
   setActiveTab: (tabId: string) => Promise<void>
+  setAutoSolver: (tabId: string, enabled: boolean) => Promise<void>
   onTaskStart: (cb: (tabId: string) => void) => void
   onTaskDone: (cb: (tabId: string) => void) => void
   onWorkerConnected: (cb: (tabId: string, workerId: string) => void) => void
